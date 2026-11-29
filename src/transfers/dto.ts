@@ -64,6 +64,29 @@ export class DestinationDto {
   @IsString()
   @MaxLength(256)
   reference?: string;
+
+  @ApiPropertyOptional({
+    example: '4891237045',
+    description:
+      'Stellar destinations only. Sent as destination.blockchain_memo, for example when the receiving account is an exchange or custodial account that needs a memo. At most 28 printable ASCII characters.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(28)
+  blockchainMemo?: string;
+}
+
+export class ReturnInstructionsDto {
+  @ApiProperty({ description: 'Stellar account id (G...) that Bridge returns funds to if the transfer is returned.' })
+  @IsString()
+  @MaxLength(56)
+  address!: string;
+
+  @ApiPropertyOptional({ description: 'Memo for the return payment. Required by Bridge when the source rail is Stellar.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(28)
+  memo?: string;
 }
 
 export class CreateTransferDto {
@@ -106,4 +129,13 @@ export class CreateTransferDto {
   @ValidateNested()
   @Type(() => DestinationDto)
   destination!: DestinationDto;
+
+  @ApiPropertyOptional({
+    type: ReturnInstructionsDto,
+    description: 'Crypto sources only. Required with a memo when the source rail is Stellar.',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ReturnInstructionsDto)
+  returnInstructions?: ReturnInstructionsDto;
 }

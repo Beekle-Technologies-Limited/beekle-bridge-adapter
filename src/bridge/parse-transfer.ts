@@ -14,6 +14,8 @@ const INSTRUCTION_KEYS = new Set([
   'bank_beneficiary_address',
   'from_address',
   'to_address',
+  'blockchain_memo',
+  'memoless_to_address',
   'iban',
   'bic',
   'clabe',
@@ -82,7 +84,9 @@ export function parseProviderTransfer(value: unknown): ProviderTransfer {
       currency: destinationCurrency,
       toAddress: stringField(destination.to_address),
       externalAccountId: stringField(destination.external_account_id),
+      blockchainMemo: stringField(destination.blockchain_memo),
     },
+    returnInstructions: parseReturnInstructions(value.return_instructions),
     depositInstructions: allowlistedStrings(value.source_deposit_instructions, INSTRUCTION_KEYS),
     receipt: allowlistedStrings(value.receipt, RECEIPT_KEYS),
     createdAt: stringField(value.created_at),
@@ -112,6 +116,13 @@ export function safeProviderErrorCode(value: unknown): string | null {
     return SAFE_CODE.test(value.errors[0].code) ? value.errors[0].code : null;
   }
   return null;
+}
+
+function parseReturnInstructions(value: unknown): { address: string; memo: string | null } | null {
+  if (!isRecord(value)) return null;
+  const address = stringField(value.address);
+  if (!address) return null;
+  return { address, memo: stringField(value.memo) };
 }
 
 function allowlistedStrings(value: unknown, keys: Set<string>): Record<string, string> | null {

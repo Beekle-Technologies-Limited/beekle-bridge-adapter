@@ -77,6 +77,38 @@ export const FIAT_CURRENCIES = ['usd', 'eur', 'mxn', 'brl', 'cop', 'gbp'] as con
 
 export const EXPLICITLY_UNSUPPORTED_CURRENCIES = ['ghs', 'ngn', 'cny', 'rmb', 'cnh'] as const;
 
+/**
+ * The only Stellar tuples this adapter orchestrates: USD by ACH or wire into USDC on
+ * Stellar, and USDC on Stellar back out to USD by ACH or wire. The route explorer labels
+ * ACH once, and this adapter stores that label as both `ach` and `ach_push`, so the four
+ * explorer routes become six request tuples. Every one of them is in the pinned explorer
+ * snapshot with a minimum of 1. Any other Stellar tuple, including EURC, FedNow, or a
+ * chain-to-chain route, is still refused.
+ */
+export const ORCHESTRATED_STELLAR_ROUTES = [
+  { sourceCurrency: 'usd', sourceRail: 'ach', destinationCurrency: 'usdc', destinationRail: 'stellar' },
+  { sourceCurrency: 'usd', sourceRail: 'ach_push', destinationCurrency: 'usdc', destinationRail: 'stellar' },
+  { sourceCurrency: 'usd', sourceRail: 'wire', destinationCurrency: 'usdc', destinationRail: 'stellar' },
+  { sourceCurrency: 'usdc', sourceRail: 'stellar', destinationCurrency: 'usd', destinationRail: 'ach' },
+  { sourceCurrency: 'usdc', sourceRail: 'stellar', destinationCurrency: 'usd', destinationRail: 'ach_push' },
+  { sourceCurrency: 'usdc', sourceRail: 'stellar', destinationCurrency: 'usd', destinationRail: 'wire' },
+] as const;
+
+export function isOrchestratedStellarRoute(
+  sourceCurrency: string,
+  sourceRail: string,
+  destinationCurrency: string,
+  destinationRail: string,
+): boolean {
+  return ORCHESTRATED_STELLAR_ROUTES.some(
+    (route) =>
+      route.sourceCurrency === sourceCurrency &&
+      route.sourceRail === sourceRail &&
+      route.destinationCurrency === destinationCurrency &&
+      route.destinationRail === destinationRail,
+  );
+}
+
 export const PEG_CURRENCY: Record<string, string> = {
   usd: 'usd',
   eur: 'eur',

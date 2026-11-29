@@ -8,6 +8,8 @@ import {
   EXPLICITLY_UNSUPPORTED_CURRENCIES,
   isCryptoRail,
   isFiatCurrency,
+  isOrchestratedStellarRoute,
+  ORCHESTRATED_STELLAR_ROUTES,
   PEG_CURRENCY,
   REQUEST_CURRENCIES,
   SOURCE_REQUEST_RAILS,
@@ -90,13 +92,16 @@ export function evaluateRoute(input: {
     };
   }
 
-  if (sourceRail === 'stellar' || destinationRail === 'stellar') {
+  if (
+    (sourceRail === 'stellar' || destinationRail === 'stellar') &&
+    !isOrchestratedStellarRoute(sourceCurrency, sourceRail, destinationCurrency, destinationRail)
+  ) {
     return {
       ...base,
       accepted: false,
       code: 'stellar_route_not_orchestrated',
       message:
-        'Stellar appears in the Bridge create-transfer rail enum and in the public route explorer, including Stellar USDC. This adapter does not orchestrate it. Direct Stellar settlement belongs to the separate gateway.',
+        'This adapter orchestrates only USD by ACH or wire to USDC on Stellar, and USDC on Stellar to USD by ACH or wire. Other Stellar tuples are refused even where the route explorer lists them.',
       apiSchemaSupport: 'present',
       routeExplorer: 'listed',
     };
@@ -259,6 +264,7 @@ export function capabilitySummary(): {
   explorerPairCount: number;
   unmappedExplorerRows: number;
   orchestratedPairCount: number;
+  stellarPairsOrchestrated: number;
   stellarPairsBlocked: number;
   explicitlyUnsupportedCurrencies: readonly string[];
   accountEligibility: 'unknown';
@@ -266,12 +272,10 @@ export function capabilitySummary(): {
 } {
   const snapshot = loadRouteSnapshot();
   let orchestrated = 0;
-  let stellar = 0;
+  let stellarOrchestrated = 0;
+  let stellarBlocked = 0;
   for (const pair of snapshot.pairs) {
-    if (pair.sourceRail === 'stellar' || pair.destinationRail === 'stellar') {
-      stellar += 1;
-      continue;
-    }
+    const isStellar = pair.sourceRail === 'stellar' || pair.destinationRail === 'stellar';
     const decision = evaluateRoute({
       sourceRail: pair.sourceRail,
       sourceCurrency: pair.sourceCurrency,
@@ -280,13 +284,16 @@ export function capabilitySummary(): {
       amount: pair.minimum,
     });
     if (decision.accepted) orchestrated += 1;
+    if (isStellar && decision.accepted) stellarOrchestrated += 1;
+    if (isStellar && !decision.accepted) stellarBlocked += 1;
   }
   return {
     docsRetrievedOn: DOCS_RETRIEVED_ON,
     explorerPairCount: snapshot.pairCount,
     unmappedExplorerRows: snapshot.unmappedCount,
     orchestratedPairCount: orchestrated,
-    stellarPairsBlocked: stellar,
+    stellarPairsOrchestrated: stellarOrchestrated,
+    stellarPairsBlocked: stellarBlocked,
     explicitlyUnsupportedCurrencies: EXPLICITLY_UNSUPPORTED_CURRENCIES,
     accountEligibility: 'unknown',
     commercialAvailability: 'unconfirmed',
@@ -313,16 +320,27 @@ export function capabilityMatrix() {
       destinationRailsInCreateRequest: DESTINATION_REQUEST_RAILS,
       stellar: {
         inExaminedCreateRequestEnum: true,
-        inExaminedRouteExplorer: summary.stellarPairsBlocked > 0,
-        orchestratedByThisAdapter: false,
-        reason: 'Direct Stellar settlement is outside this adapter. The explorer listing is not an availability claim.',
+        inExaminedRouteExplorer: summary.stellarPairsOrchestrated + summary.stellarPairsBlocked > 0,
+        orchestratedByThisAdapter: 'usd_ach_wire_usdc_only' as const,
+        orchestratedRoutes: ORCHESTRATED_STELLAR_ROUTES,
+        orchestratedPairCount: summary.stellarPairsOrchestrated,
+        blockedPairCount: summary.stellarPairsBlocked,
+        memo: {
+          destination:
+            'destination.blockchain_memo is forwarded when a Stellar destination needs one, for example an exchange or custodial account.',
+          deposit:
+            'Bridge returns blockchain_memo, and may return memoless_to_address, in source_deposit_instructions for a Stellar source. The sender must include that memo, or pay the muxed memoless address instead.',
+          returns: 'A Stellar source requires return_instructions with both address and memo.',
+        },
+        reason:
+          'Only the USD and USDC tuples above are orchestrated. The explorer listing is not an availability claim, and Bridge account eligibility stays unknown until Bridge confirms it.',
       },
     },
     orchestratableTransferRoutes: {
       count: summary.orchestratedPairCount,
       explorerPairsMapped: summary.explorerPairCount,
       explorerRowsOutsideCreateSchema: summary.unmappedExplorerRows,
-      rule: 'An explorer pair that is also representable on the examined create-transfer request enums, passes the documented currency constraints, and is not a Stellar rail.',
+      rule: 'An explorer pair that is also representable on the examined create-transfer request enums and passes the documented currency constraints. A Stellar pair must also be one of the orchestrated USD and USDC tuples.',
     },
     accountAvailability: {
       status: 'unknown' as const,

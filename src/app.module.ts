@@ -18,6 +18,7 @@ import {
   WebhookEventEntity,
 } from './persistence/entities.js';
 import { AddComplianceVerifier1731000000001 } from './persistence/add-compliance-verifier.migration.js';
+import { AddStellarMemoFields1731000000002 } from './persistence/add-stellar-memo-fields.migration.js';
 import { InitialSchema1731000000000 } from './persistence/initial-migration.js';
 import { ReconciliationService } from './reconciliation/reconciliation.service.js';
 import { TransfersController } from './transfers/transfers.controller.js';
@@ -55,7 +56,7 @@ export class AppConfigModule {}
         password: config.database.password,
         database: config.database.name,
         entities: ENTITIES,
-        migrations: [InitialSchema1731000000000, AddComplianceVerifier1731000000001],
+        migrations: [InitialSchema1731000000000, AddComplianceVerifier1731000000001, AddStellarMemoFields1731000000002],
         migrationsRun: true,
         synchronize: false,
         timezone: 'Z',

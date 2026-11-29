@@ -1,3 +1,4 @@
+import { isStellarAccountId, isStellarMemo, isStellarMuxedAccount } from '../stellar/strkey.js';
 import { CreateProviderTransfer } from './types.js';
 
 const SEPA_REFERENCE = /^[A-Za-z0-9 &\-./]{6,140}$/;
@@ -19,6 +20,8 @@ export function referenceError(rail: string, reference: string): string | null {
 export function endpointTokenError(input: CreateProviderTransfer): string | null {
   if (input.source.fromAddress && !ADDRESS.test(input.source.fromAddress)) return 'invalid_from_address';
   if (input.destination.toAddress && !ADDRESS.test(input.destination.toAddress)) return 'invalid_to_address';
+  const stellarError = stellarFieldError(input);
+  if (stellarError) return stellarError;
   if (input.destination.externalAccountId && !OPAQUE_ID.test(input.destination.externalAccountId)) {
     return 'invalid_external_account_id';
   }
@@ -35,9 +38,6 @@ export function endpointTokenError(input: CreateProviderTransfer): string | null
 export function toBridgeCreateBody(input: CreateProviderTransfer): Record<string, unknown> {
   const tokenError = endpointTokenError(input);
   if (tokenError) throw new Error(tokenError);
-  if (input.source.paymentRail === 'stellar' || input.destination.paymentRail === 'stellar') {
-    throw new Error('stellar_route_not_orchestrated');
-  }
   const source: Record<string, unknown> = {
     payment_rail: input.source.paymentRail,
     currency: input.source.currency,
@@ -54,6 +54,7 @@ export function toBridgeCreateBody(input: CreateProviderTransfer): Record<string
   if (input.destination.toAddress) destination.to_address = input.destination.toAddress;
   if (input.destination.externalAccountId) destination.external_account_id = input.destination.externalAccountId;
   if (input.destination.reference) assignReference(destination, input.destination.paymentRail, input.destination.reference);
+  if (input.destination.blockchainMemo) destination.blockchain_memo = input.destination.blockchainMemo;
 
   const body: Record<string, unknown> = {
     amount: input.amount,
@@ -61,10 +62,51 @@ export function toBridgeCreateBody(input: CreateProviderTransfer): Record<string
     source,
     destination,
   };
+  if (input.returnInstructions) {
+    const returnInstructions: Record<string, string> = { address: input.returnInstructions.address };
+    if (input.returnInstructions.memo) returnInstructions.memo = input.returnInstructions.memo;
+    body.return_instructions = returnInstructions;
+  }
   if (input.developerFee !== null) body.developer_fee = input.developerFee;
   if (input.clientReferenceId) body.client_reference_id = input.clientReferenceId;
   if (input.dryRun) body.dry_run = true;
   return body;
+}
+
+/**
+ * Stellar-specific field rules from the Bridge create-transfer schema:
+ * - `destination.blockchain_memo` is only allowed on a memo-capable rail. This adapter
+ *   only sends it for Stellar.
+ * - `return_instructions` is only supported for a crypto source, and `memo` is required
+ *   when the source is Stellar.
+ * Addresses on Stellar are checked as checksummed account ids. A destination may also be
+ * a muxed (M...) address.
+ */
+export function stellarFieldError(input: CreateProviderTransfer): string | null {
+  const sourceStellar = input.source.paymentRail === 'stellar';
+  const destinationStellar = input.destination.paymentRail === 'stellar';
+  if (input.destination.blockchainMemo !== undefined) {
+    if (!destinationStellar) return 'blockchain_memo_not_applicable';
+    if (!isStellarMemo(input.destination.blockchainMemo)) return 'invalid_stellar_memo';
+  }
+  if (destinationStellar && input.destination.toAddress) {
+    const to = input.destination.toAddress;
+    if (!isStellarAccountId(to) && !isStellarMuxedAccount(to)) return 'invalid_stellar_address';
+  }
+  if (sourceStellar && input.source.fromAddress && !isStellarAccountId(input.source.fromAddress)) {
+    return 'invalid_stellar_address';
+  }
+  if (input.returnInstructions) {
+    if (!sourceStellar) return 'return_instructions_not_applicable';
+    if (!isStellarAccountId(input.returnInstructions.address)) return 'invalid_stellar_return_address';
+    if (input.returnInstructions.memo !== undefined && !isStellarMemo(input.returnInstructions.memo)) {
+      return 'invalid_stellar_return_memo';
+    }
+  }
+  if (sourceStellar && (!input.returnInstructions || !input.returnInstructions.memo)) {
+    return 'stellar_return_memo_required';
+  }
+  return null;
 }
 
 function assignReference(destination: Record<string, unknown>, rail: string, reference: string): void {

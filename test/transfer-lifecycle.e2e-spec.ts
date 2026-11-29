@@ -10,6 +10,8 @@ const publicPem = keys.publicKey.export({ type: 'spki', format: 'pem' }).toStrin
 const privatePem = keys.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
 
 const merchant = 'Bearer test-merchant-key';
+// Randomly generated public key used only as a well-formed fixture. It holds no funds.
+const STELLAR_ACCOUNT = 'GBYF722ZK5CWLW2OZDUHOHMHCZS67EN2LLF4QFLJOXT2JYPL7SCNA6E2';
 const operator = 'Bearer test-operator-key';
 
 describe('fake provider transfer lifecycle', () => {
@@ -178,17 +180,74 @@ describe('fake provider transfer lifecycle', () => {
     expect(JSON.stringify(storedInstructions)).not.toContain('999888777');
   });
 
-  it('rejects unsupported currencies and Stellar before any provider write', async () => {
+  it('creates USD to Stellar USDC with a destination memo', async () => {
+    const created = await request(app.getHttpServer())
+      .post('/v1/transfers')
+      .set('Authorization', merchant)
+      .set('Idempotency-Key', 'stellar-onramp-1')
+      .send({
+        ...transferBody('stellar-onramp-1'),
+        amount: '10.00',
+        source: { paymentRail: 'wire', currency: 'usd' },
+        destination: { paymentRail: 'stellar', currency: 'usdc', toAddress: STELLAR_ACCOUNT, blockchainMemo: '4891237045' },
+      })
+      .expect(201);
+    expect(created.body.destination.paymentRail).toBe('stellar');
+    expect(created.body.destination.blockchainMemo).toBe('4891237045');
+    expect(created.body.capabilityCode).toBe('api_schema_and_explorer_pair');
+    expect(created.body.accountEligibility).toBe('unknown');
+    expect(created.body.settlementAuthority).toBe('local_fake_not_bridge');
+  });
+
+  it('requires a return memo for a Stellar source and returns the Stellar deposit memo', async () => {
+    const offramp = {
+      ...transferBody('stellar-offramp-1'),
+      amount: '25.00',
+      source: { paymentRail: 'stellar', currency: 'usdc', fromAddress: STELLAR_ACCOUNT },
+      destination: { paymentRail: 'ach', currency: 'usd', externalAccountId: 'ext_account_1' },
+    };
+    const missingMemo = await request(app.getHttpServer())
+      .post('/v1/transfers')
+      .set('Authorization', merchant)
+      .set('Idempotency-Key', 'stellar-offramp-no-memo')
+      .send({ ...offramp, returnInstructions: { address: STELLAR_ACCOUNT } })
+      .expect(400);
+    expect(missingMemo.body.error.code).toBe('stellar_return_memo_required');
+
+    const created = await request(app.getHttpServer())
+      .post('/v1/transfers')
+      .set('Authorization', merchant)
+      .set('Idempotency-Key', 'stellar-offramp-1')
+      .send({ ...offramp, returnInstructions: { address: STELLAR_ACCOUNT, memo: 'refund-1' } })
+      .expect(201);
+    expect(created.body.returnInstructions).toEqual({ address: STELLAR_ACCOUNT, memo: 'refund-1' });
+    expect(created.body.depositInstructions.payment_rail).toBe('stellar');
+    expect(created.body.depositInstructions.blockchain_memo).toMatch(/^\d{10}$/);
+    expect(created.body.depositInstructions.memoless_to_address).toBe('fake-not-a-muxed-address');
+  });
+
+  it('rejects unsupported currencies and other Stellar routes before any provider write', async () => {
     const stellar = await request(app.getHttpServer())
       .post('/v1/transfers')
       .set('Authorization', merchant)
       .set('Idempotency-Key', 'stellar-blocked')
       .send({
         ...transferBody(),
-        destination: { paymentRail: 'stellar', currency: 'usdc', toAddress: 'GABCD123456789' },
+        destination: { paymentRail: 'stellar', currency: 'eurc', toAddress: STELLAR_ACCOUNT },
       })
       .expect(422);
     expect(stellar.body.error.code).toBe('stellar_route_not_orchestrated');
+
+    const badAddress = await request(app.getHttpServer())
+      .post('/v1/transfers')
+      .set('Authorization', merchant)
+      .set('Idempotency-Key', 'stellar-bad-address')
+      .send({
+        ...transferBody(),
+        destination: { paymentRail: 'stellar', currency: 'usdc', toAddress: 'GABCD123456789' },
+      })
+      .expect(400);
+    expect(badAddress.body.error.code).toBe('invalid_stellar_address');
 
     const ghs = await request(app.getHttpServer())
       .post('/v1/transfers')

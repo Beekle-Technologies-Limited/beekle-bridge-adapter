@@ -27,4 +27,23 @@ describe('deposit instruction redaction', () => {
     expect(redacted?.sensitive_fields_withheld).toContain('bank_account_number');
     expect(sensitiveBankFieldNames(redacted ?? null)).toEqual([]);
   });
+
+  it('keeps the Stellar deposit memo and memoless address, which the sender needs to pay', () => {
+    const redacted = redactDepositInstructions({
+      payment_rail: 'stellar',
+      amount: '10.0',
+      currency: 'usdc',
+      to_address: 'GDUY7JSBRIDGESTELLARDEPOSITADDRESS',
+      blockchain_memo: '123456',
+      memoless_to_address: 'MDUY7JSBRIDGEMUXEDADDRESS',
+    });
+    expect(redacted).toEqual({
+      payment_rail: 'stellar',
+      amount: '10.0',
+      currency: 'usdc',
+      to_address: 'GDUY7JSBRIDGESTELLARDEPOSITADDRESS',
+      blockchain_memo: '123456',
+      memoless_to_address: 'MDUY7JSBRIDGEMUXEDADDRESS',
+    });
+  });
 });
