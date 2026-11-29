@@ -19,6 +19,8 @@ const PERSISTABLE_INSTRUCTION_FIELDS = new Set([
   'bank_name',
   'from_address',
   'to_address',
+  'blockchain_memo',
+  'memoless_to_address',
 ]);
 
 export function redactDepositInstructions(input: Record<string, string> | null): Record<string, string> | null {

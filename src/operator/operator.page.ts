@@ -11,6 +11,7 @@ export interface OperatorPageModel {
   loginError: boolean;
   transfers: TransferView[];
   orchestratedPairCount: number;
+  stellarPairsOrchestrated: number;
   stellarPairsBlocked: number;
   explorerPairCount: number;
 }
@@ -82,10 +83,11 @@ export function renderOperatorPage(model: OperatorPageModel): string {
       <article class="card"><div class="label">Production calls</div><strong>${model.productionCallsEnabled ? 'enabled' : 'disabled'}</strong></article>
       <article class="card"><div class="label">Database</div><strong>${esc(model.database)}</strong></article>
       <article class="card"><div class="label">Orchestrated explorer pairs</div><strong>${summary.orchestratedPairCount}</strong></article>
+      <article class="card"><div class="label">Stellar pairs orchestrated</div><strong>${summary.stellarPairsOrchestrated}</strong></article>
       <article class="card"><div class="label">Stellar pairs blocked</div><strong>${summary.stellarPairsBlocked}</strong></article>
       <article class="card"><div class="label">Explorer pairs pinned</div><strong>${summary.explorerPairCount}</strong></article>
     </section>
-    <p>Account availability stays unknown. Currencies absent from the examined create-transfer enum are not sent. Stellar is listed by that enum and is not orchestrated here.</p>
+    <p>Account availability stays unknown. Currencies absent from the examined create-transfer enum are not sent. On Stellar, only USD by ACH or wire to USDC, and USDC back to USD by ACH or wire, are orchestrated.</p>
     ${transferSection}
   </main>
 </body>

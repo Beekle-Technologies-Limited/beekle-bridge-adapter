@@ -52,7 +52,9 @@ export interface TransferView {
     toAddress: string | null;
     externalAccountId: string | null;
     reference: string | null;
+    blockchainMemo: string | null;
   };
+  returnInstructions: { address: string; memo: string | null } | null;
   provider: string;
   providerTransferId: string | null;
   providerState: string | null;
@@ -364,6 +366,9 @@ export class TransfersService {
       destinationToAddress: dto.destination.toAddress ?? null,
       destinationExternalAccountId: dto.destination.externalAccountId ?? null,
       destinationReference: dto.destination.reference ?? null,
+      destinationBlockchainMemo: dto.destination.blockchainMemo ?? null,
+      returnAddress: dto.returnInstructions?.address ?? null,
+      returnMemo: dto.returnInstructions?.memo ?? null,
       provider: this.provider.mode,
       providerTransferId: null,
       providerState: null,
@@ -494,7 +499,11 @@ function toCommand(dto: CreateTransferDto, idempotency: string): CreateProviderT
       toAddress: dto.destination.toAddress,
       externalAccountId: dto.destination.externalAccountId,
       reference: dto.destination.reference,
+      blockchainMemo: dto.destination.blockchainMemo,
     },
+    returnInstructions: dto.returnInstructions
+      ? { address: dto.returnInstructions.address, memo: dto.returnInstructions.memo }
+      : undefined,
   };
 }
 
@@ -517,6 +526,11 @@ function canonicalHash(merchantId: string, dto: CreateTransferDto): string {
       toAddress: dto.destination.toAddress ?? null,
       externalAccountId: dto.destination.externalAccountId ?? null,
       reference: dto.destination.reference ?? null,
+      // Added with Stellar support. Omitted when unset so hashes of earlier requests do not change.
+      ...(dto.destination.blockchainMemo !== undefined ? { blockchainMemo: dto.destination.blockchainMemo } : {}),
+      ...(dto.returnInstructions
+        ? { returnAddress: dto.returnInstructions.address, returnMemo: dto.returnInstructions.memo ?? null }
+        : {}),
     }),
   );
 }
@@ -572,7 +586,9 @@ function syntheticCancel(existing: TransferEntity): ProviderTransfer {
       currency: existing.destinationCurrency,
       toAddress: existing.destinationToAddress,
       externalAccountId: existing.destinationExternalAccountId,
+      blockchainMemo: existing.destinationBlockchainMemo,
     },
+    returnInstructions: existing.returnAddress ? { address: existing.returnAddress, memo: existing.returnMemo } : null,
     depositInstructions: existing.depositInstructions,
     receipt: existing.receipt,
     createdAt: existing.createdAt.toISOString(),
@@ -602,7 +618,9 @@ export function toView(transfer: TransferEntity, audience: 'merchant' | 'operato
       toAddress: transfer.destinationToAddress,
       externalAccountId: transfer.destinationExternalAccountId,
       reference: transfer.destinationReference,
+      blockchainMemo: transfer.destinationBlockchainMemo,
     },
+    returnInstructions: transfer.returnAddress ? { address: transfer.returnAddress, memo: transfer.returnMemo } : null,
     provider: transfer.provider,
     providerTransferId: transfer.providerTransferId,
     providerState: transfer.providerState,

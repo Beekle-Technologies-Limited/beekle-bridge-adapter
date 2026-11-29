@@ -68,6 +68,15 @@ export class TransferEntity {
   @Column({ name: 'destination_reference', type: 'varchar', length: 256, nullable: true })
   destinationReference!: string | null;
 
+  @Column({ name: 'destination_blockchain_memo', type: 'varchar', length: 64, nullable: true })
+  destinationBlockchainMemo!: string | null;
+
+  @Column({ name: 'return_address', type: 'varchar', length: 256, nullable: true })
+  returnAddress!: string | null;
+
+  @Column({ name: 'return_memo', type: 'varchar', length: 64, nullable: true })
+  returnMemo!: string | null;
+
   @Column({ type: 'varchar', length: 32 })
   provider!: string;
 

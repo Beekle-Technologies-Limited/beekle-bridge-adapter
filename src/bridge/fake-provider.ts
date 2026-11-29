@@ -128,8 +128,22 @@ export class FakeBridgeProvider {
         currency: input.destination.currency,
         toAddress: input.destination.toAddress ?? null,
         externalAccountId: input.destination.externalAccountId ?? null,
+        blockchainMemo: input.destination.blockchainMemo ?? null,
       },
-      depositInstructions: fiatSource
+      returnInstructions: input.returnInstructions
+        ? { address: input.returnInstructions.address, memo: input.returnInstructions.memo ?? null }
+        : null,
+      depositInstructions: input.source.paymentRail === 'stellar'
+        ? {
+            payment_rail: 'stellar',
+            amount: input.amount,
+            currency: input.source.currency,
+            to_address: 'fake-not-a-stellar-address',
+            from_address: input.source.fromAddress ?? 'fake-not-a-stellar-address',
+            blockchain_memo: fakeMemo(id),
+            memoless_to_address: 'fake-not-a-muxed-address',
+          }
+        : fiatSource
         ? {
             payment_rail: input.source.paymentRail,
             amount: input.amount,
@@ -178,6 +192,12 @@ function forStorage(transfer: ProviderTransfer): ProviderTransfer {
     ...transfer,
     depositInstructions: redactDepositInstructions(transfer.depositInstructions),
   };
+}
+
+/** Deterministic numeric memo so replays of the same fake transfer show the same instructions. */
+function fakeMemo(id: string): string {
+  const digits = createHash('sha256').update(`fake-memo:${id}`).digest().readBigUInt64BE(0) % 10_000_000_000n;
+  return digits.toString().padStart(10, '0');
 }
 
 function deterministicId(idempotencyKey: string): string {

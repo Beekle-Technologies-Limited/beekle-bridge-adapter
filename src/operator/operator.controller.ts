@@ -112,6 +112,7 @@ export class OperatorController {
       loginError,
       transfers,
       orchestratedPairCount: 0,
+      stellarPairsOrchestrated: 0,
       stellarPairsBlocked: 0,
       explorerPairCount: 0,
     };
