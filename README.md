@@ -12,7 +12,8 @@ Docs were read on **2026-11-07**. Account eligibility and commercial corridors a
 - Deposit instructions are stored redacted. Raw bank account numbers, routing numbers, IBANs, and beneficiary details are not written to MySQL. The owning merchant can fetch the current provider copy with `GET /v1/transfers/{id}/deposit-instructions`. That response is not saved. `DEPOSIT_INSTRUCTION_STORAGE=encrypted` is rejected because no at-rest encryption design is implemented.
 - `GET /v1/capabilities/matrix` separates listed asset support in the examined create-transfer enum, orchestratable transfer routes, and account availability.
 - Local allowlist: a pair must appear in the pinned route-explorer snapshot and in the create-transfer request enums captured the same day. Unknown rails and currencies are rejected.
-- Explicit rejections for GHS, NGN, RMB/CNY, and every Stellar rail.
+- Explicit rejections for GHS, NGN, RMB/CNY/CNH. On Stellar, only USD by ACH or wire to USDC, and USDC back to USD by ACH or wire, are orchestrated. Every other Stellar tuple is rejected.
+- Bridge's Stellar memo fields: `destination.blockchain_memo` on a Stellar destination, `blockchain_memo` and `memoless_to_address` read from Stellar deposit instructions, and `return_instructions` with a required `memo` for a Stellar source. Stellar addresses are checked as checksummed account ids (muxed `M...` addresses are accepted as a destination).
 - Decimal-string amounts. They are not JSON numbers and they are not binary floats.
 - Merchant idempotency keys, a stable outbound `Idempotency-Key` for Bridge, and MySQL unique constraints.
 - Provider state machine for the documented happy path and the documented exception states. Older sequences and backward happy-path states do not rewrite a transfer.
@@ -27,7 +28,7 @@ Docs were read on **2026-11-07**. Account eligibility and commercial corridors a
 
 - No call to Bridge sandbox or production was made. No sandbox API key is available. No testnet or settlement evidence is claimed.
 - No customer create, no KYC or KYB, and no `POST /v0/customers/{id}/simulate_kyc_approval`. A `kyc_required` provider state becomes `compliance_hold`. It is not an approval.
-- No Stellar payment, memo, or asset-issuer flow. See [docs/sibling-stellar-boundary.md](docs/sibling-stellar-boundary.md).
+- No direct Stellar payment or asset-issuer flow. This adapter only creates Bridge transfers that start or end on Stellar USDC. Observing the Stellar leg on Horizon belongs to the separate Stellar service. See [docs/sibling-stellar-boundary.md](docs/sibling-stellar-boundary.md).
 - No separate quote API. `dry_run` exists on the HTTP client and is covered by a fixture test.
 - No liquidation addresses, virtual accounts, wallets, cards, or external-account creation.
 - No live link to the existing Beekle compliance service. The contract is documented below and is not a cryptographic check.
@@ -48,11 +49,12 @@ From the snapshot parsed on 2026-11-07:
 | | Count |
 | --- | ---: |
 | Explorer pairs mapped onto API rail and currency codes | 1672 |
-| Pairs this adapter will accept for orchestration | 1458 |
-| Stellar pairs blocked even though they are listed | 146 |
+| Pairs this adapter will accept for orchestration | 1464 |
+| Stellar pairs accepted (USD ACH/wire ⇄ USDC) | 6 |
+| Stellar pairs blocked even though they are listed | 140 |
 | Explorer rows whose chain or asset is outside the create-transfer schema | 708 |
 
-Accepted pairs still have account availability `unknown` and commercial availability `unconfirmed`. The 1458 figure is not a commercial corridor list and it is not an account endorsement. Sandbox endorsements are documented to differ from production.
+Accepted pairs still have account availability `unknown` and commercial availability `unconfirmed`. The 1464 figure is not a commercial corridor list and it is not an account endorsement. Sandbox endorsements are documented to differ from production.
 
 `GET /v1/capabilities/matrix` is the distinction:
 
@@ -69,9 +71,26 @@ This adapter will not send:
 | Request | Code | Basis in the examined docs |
 | --- | --- | --- |
 | `ghs`, `ngn`, `cny`, `rmb`, `cnh` | `currency_not_in_bridge_transfer_schema` | Not in the examined create-transfer currency enum |
-| Any `stellar` rail, including Stellar USDC | `stellar_route_not_orchestrated` | Present in the enum and the explorer; outside this adapter |
+| Any `stellar` tuple other than the six USD ⇄ USDC tuples below | `stellar_route_not_orchestrated` | Present in the enum and the explorer; outside this adapter |
 | Chains or assets only in the explorer, such as HyperEVM, Plasma, Monad, World Chain, Sui, Aptos, CASH, USDG | `not_in_create_transfer_request_schema` | Not in the examined create-request enums |
 | `pix` or `faster_payments` or `bridge_wallet` as a destination | `destination_rail_absent_from_create_request_enum` | Missing from the examined destination request enum |
+
+### Stellar USD ⇄ USDC
+
+| Source | Destination | Explorer minimum |
+| --- | --- | ---: |
+| `usd` on `ach`, `ach_push` or `wire` | `usdc` on `stellar` | 1 |
+| `usdc` on `stellar` | `usd` on `ach`, `ach_push` or `wire` | 1 |
+
+The explorer has one ACH label, stored as both `ach` and `ach_push`, so the four explorer routes are six request tuples. FedNow, EURC, and chain-to-chain routes on Stellar stay blocked.
+
+Memo handling follows the create-transfer schema:
+
+- Stellar destination: optional `destination.blockchainMemo` (at most 28 printable characters) is sent as `destination.blockchain_memo`.
+- Stellar source: Bridge returns `blockchain_memo` in `source_deposit_instructions`. The sender must include it, or pay `memoless_to_address` (a muxed address) without a memo. Both fields are kept in the stored, redacted instructions because the payer needs them.
+- Stellar source: `returnInstructions.address` and `returnInstructions.memo` are required. They are sent as `return_instructions`. A request without the memo is refused with `stellar_return_memo_required` before any provider call.
+
+None of this has been sent to Bridge yet. Account eligibility stays `unknown` until a sandbox call confirms the route for this account.
 
 `GET /v1/capabilities` returns the counts. `GET /v1/capabilities/evaluate` checks one tuple.
 
